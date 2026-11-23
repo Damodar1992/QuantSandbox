@@ -318,6 +318,7 @@ export function BotPositions({ bot, strategy, onViewChart, onManualExit }) {
             hideTitle
             lockedAction={manualExit.action}
             position={manualExit.position}
+            exchange={strategy?.params?.exchange}
             onSubmit={(request) => onManualExit?.(request)}
             onCancel={() => setManualExit(null)}
           />

@@ -6,6 +6,8 @@ import {
   formatOpenAge,
   formatTradeQuantity,
   getBotMetrics,
+  exchangeExitLimitQuote,
+  formatExchangeLabel,
   money,
   stopLossDistancePct,
   summarizeOrderKinds,
@@ -59,6 +61,14 @@ describe("open position helpers", () => {
         stopLoss: 58800,
       }),
     ).toBeCloseTo(((63690 - 58800) / 63690) * 100, 5);
+  });
+
+  it("uses the recorded mark as the exchange limit quote", () => {
+    expect(exchangeExitLimitQuote({ currentPrice: 63690 })).toBe(63690);
+    expect(exchangeExitLimitQuote({ currentPrice: 0 })).toBeNull();
+    expect(exchangeExitLimitQuote({})).toBeNull();
+    expect(formatExchangeLabel("binance")).toBe("Binance");
+    expect(formatExchangeLabel("")).toBeNull();
   });
 
   it("summarizes open order kinds", () => {

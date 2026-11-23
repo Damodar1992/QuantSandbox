@@ -549,6 +549,7 @@ function ControlModal({ bot, action, onClose, onConfirm, onManualExit }) {
                             hideTitle
                             lockedAction={selectedExit.action}
                             position={position}
+                            exchange={bot.source?.params?.exchange}
                             onSubmit={(request) => {
                               const result = onManualExit(request);
                               if (!result) setNotice(`Preview action recorded for ${position.id}.`);

@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import { AppButton } from "@/components/common/AppButton";
 import { AppInput } from "@/components/common/AppInput";
 import { AppSelect } from "@/components/common/AppSelect";
+import { exchangeExitLimitQuote, formatExchangeLabel, money } from "./botsDisplay";
 
 const ACTION_OPTIONS = [
   { value: "market", label: "Force exit market" },
@@ -17,18 +18,20 @@ export function ManualExitControls({
   hideTitle = false,
   lockedAction = null,
   initialAction = "market",
+  exchange = null,
 }) {
   const [action, setAction] = useState(lockedAction || initialAction);
-  const [limitPrice, setLimitPrice] = useState("");
   const [partialPct, setPartialPct] = useState("");
   const [error, setError] = useState("");
   const effectiveAction = lockedAction || action;
+  const limitQuote = exchangeExitLimitQuote(position);
+  const exchangeLabel = formatExchangeLabel(exchange);
 
   const submit = () => {
     const result = onSubmit?.({
       positionId: position.id,
       action: effectiveAction,
-      limitPrice,
+      limitPrice: effectiveAction === "limit" ? limitQuote : undefined,
       partialPct,
     });
     if (result) setError(result);
@@ -62,16 +65,21 @@ export function ManualExitControls({
       ) : null}
 
       {effectiveAction === "limit" ? (
-        <AppInput
-          type="number"
-          min="0.01"
-          step="0.01"
-          label="Limit price (USDT)"
-          aria-label="Limit price (USDT)"
-          placeholder="Limit price"
-          value={limitPrice}
-          onChange={(event) => setLimitPrice(event.target.value)}
-        />
+        <div className="rounded-md border border-border bg-secondary/40 p-3">
+          <div className="text-[11px] text-muted-foreground">Limit price (USDT)</div>
+          <div className="mt-1 text-[13px] font-medium tabular-nums text-[#faf7fd]" aria-label="Limit price (USDT)">
+            {limitQuote != null ? money(limitQuote) : "No quote"}
+          </div>
+          <p className="mt-2 text-[11px] text-muted-foreground">
+            {limitQuote != null
+              ? exchangeLabel
+                ? `Taken from ${exchangeLabel}, the exchange this trade closes on.`
+                : "Taken from the exchange this trade closes on."
+              : exchangeLabel
+                ? `No quote from ${exchangeLabel} for this trade.`
+                : "No quote from the exchange for this trade."}
+          </p>
+        </div>
       ) : null}
 
       {effectiveAction === "partial" ? (
@@ -88,7 +96,6 @@ export function ManualExitControls({
         />
       ) : null}
 
-      <p className="text-[11px] text-muted-foreground">Preview only. No exchange order is sent.</p>
       {error ? (
         <p role="alert" className="text-red-400">
           {error}
@@ -99,6 +106,7 @@ export function ManualExitControls({
         <AppButton onClick={onCancel}>Cancel</AppButton>
         <AppButton
           variant={effectiveAction === "market" ? "destructive" : "default"}
+          disabled={effectiveAction === "limit" && limitQuote == null}
           onClick={submit}
         >
           Record preview

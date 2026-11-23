@@ -1,4 +1,16 @@
 export const hasNumber = (value) => value != null && value !== "" && Number.isFinite(Number(value));
+
+export function formatExchangeLabel(exchange) {
+  const value = String(exchange ?? "").trim();
+  if (!value) return null;
+  return value.charAt(0).toUpperCase() + value.slice(1);
+}
+
+/** Last recorded mark, used as the limit-exit quote. Mock only — no exchange API call. */
+export function exchangeExitLimitQuote(position) {
+  const price = Number(position?.currentPrice);
+  return Number.isFinite(price) && price > 0 ? price : null;
+}
 export const date = (value) => value != null && value !== "" && Number.isFinite(new Date(value).getTime())
   ? `${new Date(value).toLocaleString("en-GB", { timeZone: "UTC", day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" })} UTC`
   : "No data";

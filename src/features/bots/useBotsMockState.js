@@ -8,6 +8,7 @@ import {
   validateBotLaunch,
 } from "./botsModel";
 import { previewBotStart } from "@/components/common/minimumBalancePreview";
+import { exchangeExitLimitQuote, formatExchangeLabel, money } from "./botsDisplay";
 
 const makeId = (prefix) => `${prefix}-${globalThis.crypto?.randomUUID?.() ?? Date.now().toString(36)}`;
 const now = () => new Date().toISOString();
@@ -159,14 +160,21 @@ export function useBotsMockState() {
     return null;
   }, [commit]);
 
-  const recordManualExit = useCallback(({ botId, positionId, action, limitPrice, partialPct }) => {
+  const recordManualExit = useCallback(({ botId, positionId, action, partialPct }) => {
     const bot = dataRef.current.bots.find((item) => item.id === botId);
     if (!bot || !["Running", "Paused", "Stopped"].includes(bot.status)) return "Manual action is unavailable in this state.";
-    if (!bot.positions?.some((item) => item.id === positionId)) return "Open trade not found.";
+    const position = bot.positions?.find((item) => item.id === positionId);
+    if (!position) return "Open trade not found.";
     if (!["market", "limit", "partial"].includes(action)) return "Select an exit action.";
-    if (action === "limit" && !(Number(limitPrice) > 0)) return "Enter a positive limit price.";
+    const quote = action === "limit" ? exchangeExitLimitQuote(position) : null;
+    if (action === "limit" && quote == null) return "Exchange quote is unavailable for this trade.";
     if (action === "partial" && !(Number(partialPct) > 0 && Number(partialPct) < 100)) return "Enter a percentage between 0 and 100.";
-    const label = action === "market" ? "Force exit market" : action === "limit" ? `Exit limit at ${limitPrice}` : `Exit partial ${partialPct}%`;
+    const exchangeLabel = formatExchangeLabel(bot.source?.params?.exchange);
+    const label = action === "market"
+      ? "Force exit market"
+      : action === "limit"
+        ? `Exit limit at ${money(quote)}${exchangeLabel ? ` · ${exchangeLabel}` : ""}`
+        : `Exit partial ${partialPct}%`;
     commit((prev) => ({ ...prev, bots: prev.bots.map((item) => item.id === botId
       ? addEvent({ ...item, positions: item.positions.map((position) => position.id === positionId
         ? { ...position, manualExitPreview: label } : position) }, `${label} preview recorded for ${positionId}. No order was sent.`)
