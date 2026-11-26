@@ -17,6 +17,7 @@ import {
   fmtInt,
 } from "../utils/format";
 import { buildSyntheticTemporalSummary } from "../utils/syntheticTemporalSummary";
+import { filteredRunCount, levelFilterScale, scaleSections } from "../utils/syntheticLevelFilter";
 import { StrategyUiTip } from "./BtInfoTooltip";
 import {
   compactRailLabel,
@@ -323,7 +324,7 @@ function LayoutGroup({ group, rowsByKey, nRuns }) {
 }
 
 /** Synthetic info → Temporal metrics (card layout with distribution stats). */
-export const SyntheticTemporalTab = memo(function SyntheticTemporalTab({ run, parentRun }) {
+export const SyntheticTemporalTab = memo(function SyntheticTemporalTab({ run, parentRun, levelIds }) {
   const temporal = useMemo(
     () => buildSyntheticTemporalSummary(run, parentRun),
     [run, parentRun],
@@ -338,12 +339,14 @@ export const SyntheticTemporalTab = memo(function SyntheticTemporalTab({ run, pa
   }, [temporal, periodId]);
 
   const periodData = temporal?.byPeriod?.[periodId] || temporal?.byPeriod?.all;
+  const filter = useMemo(() => (levelIds ? levelFilterScale(levelIds) : null), [levelIds]);
   const rowsByKey = useMemo(
-    () => indexRows(periodData?.sections),
-    [periodData?.sections],
+    () => indexRows(scaleSections(periodData?.sections, filter?.scale ?? 1)),
+    [periodData?.sections, filter?.scale],
   );
 
-  const nRuns = temporal?.nRuns ?? Number(run?.config?.nRuns) ?? 1000;
+  const baseRuns = temporal?.nRuns ?? Number(run?.config?.nRuns) ?? 1000;
+  const nRuns = filter ? filteredRunCount(baseRuns, levelIds) : baseRuns;
 
   if (!temporal?.periods?.length) {
     return (

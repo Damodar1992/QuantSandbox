@@ -12,6 +12,7 @@ import { BT_FEES_TOOLTIPS } from "@/constants/backtesting";
 import { BT_MUTED, BT_NEUTRAL, fmtInt } from "../utils/format";
 import { fmtMoneyUsdt } from "../utils/feesSettingsSummary";
 import { buildSyntheticFeesSummary } from "../utils/syntheticFeesSummary";
+import { filteredRunCount, levelFilterScale, scaleRows } from "../utils/syntheticLevelFilter";
 import { BtValueTooltip } from "./BtInfoTooltip";
 import {
   DISTRIBUTION_HEADER_CLASS,
@@ -225,11 +226,16 @@ function FeesCard({ card, rowsByKey, nRuns, subtitle }) {
 }
 
 /** Synthetic info → Fees (card layout with distribution stats). */
-export const SyntheticFeesTab = memo(function SyntheticFeesTab({ run, parentRun }) {
+export const SyntheticFeesTab = memo(function SyntheticFeesTab({ run, parentRun, levelIds }) {
   const fees = useMemo(() => buildSyntheticFeesSummary(run, parentRun), [run, parentRun]);
+  const filter = useMemo(() => (levelIds ? levelFilterScale(levelIds) : null), [levelIds]);
 
-  const rowsByKey = useMemo(() => indexRows(fees?.rows), [fees?.rows]);
-  const nRuns = Number(run?.config?.nRuns) || Number(run?.result?.nValid) || 1000;
+  const rowsByKey = useMemo(
+    () => indexRows(scaleRows(fees?.rows, filter?.scale ?? 1)),
+    [fees?.rows, filter?.scale],
+  );
+  const baseRuns = Number(run?.config?.nRuns) || Number(run?.result?.nValid) || 1000;
+  const nRuns = filter ? filteredRunCount(baseRuns, levelIds) : baseRuns;
 
   if (!fees?.rows?.length) {
     return (

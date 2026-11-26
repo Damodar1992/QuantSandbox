@@ -20,6 +20,7 @@ import {
   fmtPct,
 } from "../utils/format";
 import { buildSyntheticPerformanceSummary } from "../utils/syntheticPerformanceSummary";
+import { filteredRunCount, levelFilterScale, scaleSections } from "../utils/syntheticLevelFilter";
 import { StrategyUiTip } from "./BtInfoTooltip";
 import {
   compactRailLabel,
@@ -447,18 +448,21 @@ function LayoutGroup({ group, rowsByKey, nRuns }) {
 export const SyntheticPerformanceTab = memo(function SyntheticPerformanceTab({
   run,
   parentRun,
+  levelIds,
 }) {
   const performance = useMemo(
     () => buildSyntheticPerformanceSummary(run, parentRun),
     [run, parentRun],
   );
+  const filter = useMemo(() => (levelIds ? levelFilterScale(levelIds) : null), [levelIds]);
 
   const rowsByKey = useMemo(
-    () => indexRows(performance?.sections),
-    [performance?.sections],
+    () => indexRows(scaleSections(performance?.sections, filter?.scale ?? 1)),
+    [performance?.sections, filter?.scale],
   );
 
-  const nRuns = performance?.nRuns ?? Number(run?.config?.nRuns) ?? 1000;
+  const baseRuns = performance?.nRuns ?? Number(run?.config?.nRuns) ?? 1000;
+  const nRuns = filter ? filteredRunCount(baseRuns, levelIds) : baseRuns;
 
   if (!performance?.sections?.length) {
     return (
