@@ -1335,6 +1335,7 @@ export default function App() {
             model={botsState}
             backtestingState={backtestingState}
             currentUser={MOCK_CURRENT_USER.login}
+            currentUserRole={currentUserRole}
             openTarget={botsOpenTarget}
             onClearOpenTarget={setBotsOpenTarget}
             onDetailChange={setBotsDetailOpen}

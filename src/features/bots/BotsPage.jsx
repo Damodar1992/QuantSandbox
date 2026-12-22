@@ -1,5 +1,4 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AppBadge } from "@/components/common/AppBadge";
 import { AppButton } from "@/components/common/AppButton";
 import { MinimumBalancePreview } from "@/components/common/MinBalancePreview";
 import { previewBotStart } from "@/components/common/minimumBalancePreview";
@@ -26,6 +25,18 @@ import { date, money, percent, amount, accountName, getBotMetrics, filterAndSort
 import { closedTrades, performanceSummary } from "./botsAnalytics";
 import { cx, ui } from "@/constants/ui";
 import { getCompatibleAccounts } from "./botsModel";
+import { DataTable, EmptyCell, FilterBar, PillTabs, Status } from "./botsUi";
+import { PortfoliosTab } from "./portfolios/PortfoliosTab";
+import { PortfolioPage } from "./portfolios/PortfolioPage";
+import { AddBotsDialog } from "./portfolios/AddBotsDialog";
+import { AddToPortfolioDialog } from "./portfolios/AddToPortfolioDialog";
+import { DeletePortfolioDialog, PortfolioFormDialog } from "./portfolios/PortfolioFormDialog";
+import {
+  DEFAULT_PORTFOLIO_LIST,
+  DEFAULT_PORTFOLIO_VIEW,
+  canCreatePortfolio,
+  ownedPortfolios,
+} from "./portfolios/portfolioModel";
 
 const PANEL = cx(ui.radius, ui.panel, "p-4");
 const MUTED = ui.textMuted;
@@ -69,58 +80,6 @@ function CopyIdButton({ id }) {
         <Copy className="h-3.5 w-3.5 shrink-0" />
       )}
     </AppButton>
-  );
-}
-
-function PillTabs({ items, value, onChange, className }) {
-  return (
-    <div
-      className={cx(
-        "flex flex-wrap items-center gap-2 border-b border-[rgba(60,40,80,0.35)] pb-3",
-        className,
-      )}
-      role="tablist"
-    >
-      {items.map((item) => {
-        const active = item.value === value;
-        return (
-          <button
-            key={item.value}
-            type="button"
-            role="tab"
-            aria-selected={active}
-            onClick={() => onChange(item.value)}
-            className={cx(
-              "inline-flex items-center gap-1.5 rounded-full border px-4 py-1.5 text-[12px] font-medium transition-colors",
-              active
-                ? "border-violet-500/40 bg-violet-500/15 text-violet-200"
-                : "border-[rgba(60,40,80,0.35)] text-[#8c8c8c] hover:text-[#d9d9d9]",
-            )}
-          >
-            {item.label}
-            {item.count != null ? (
-              <span className="tabular-nums text-[10px] opacity-70">{item.count}</span>
-            ) : null}
-          </button>
-        );
-      })}
-    </div>
-  );
-}
-
-function Status({ value }) {
-  const variant =
-    value === "Ready" || value === "Running"
-      ? "completed"
-      : value === "Starting" || value === "Stopping"
-        ? "warning"
-        : value === "Needs attention" || value === "Launch failed"
-          ? "failed"
-          : "muted";
-  return (
-    <AppBadge status={value} variant={variant}>
-      {value}
-    </AppBadge>
   );
 }
 
@@ -228,59 +187,6 @@ function formatStakeLabel(params) {
       ? `${Number(params.stakeValue)}%`
       : `${money(params.stakeValue)} USDT`;
   return `${modeLabel} · ${value}`;
-}
-
-function EmptyCell({ columns, children }) {
-  return (
-    <tr>
-      <td colSpan={columns} className="px-4 py-12 text-center text-[12px] text-[#8c8c8c]">
-        {children}
-      </td>
-    </tr>
-  );
-}
-
-function DataTable({ headers, children, className }) {
-  return (
-    <div className="overflow-auto">
-      <table className={cx("w-full border-collapse text-[12px]", className)}>
-        <thead className="bg-[#1f1f1f] text-left text-[12px] text-[#8c8c8c]">
-          <tr>
-            {headers.map((label, index) => (
-              <th
-                key={label}
-                className={cx(
-                  "py-3 font-medium border-b border-[#303030]",
-                  index === 0 ? "px-4" : "px-2",
-                  ["Bot equity", "Total P&L", "Equity / Balance", "P&L", "Profit reserve"].includes(label) && "text-right",
-                  label === "Actions" && "sticky right-0 z-10 bg-[#1f1f1f]",
-                )}
-              >
-                {label}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>{children}</tbody>
-      </table>
-    </div>
-  );
-}
-
-function FilterBar({ countLabel, children, action }) {
-  return (
-    <div
-      className={cx(
-        "space-y-3 px-4 py-3",
-        ui.panelMuted,
-        "border-0 border-b",
-        ui.divider,
-      )}
-    >
-      <div className="flex items-center justify-between gap-3"><div className={cx("text-[12px]", SUBTLE)}>{countLabel}</div>{action}</div>
-      <div className="flex flex-wrap items-end gap-2">{children}</div>
-    </div>
-  );
 }
 
 function LaunchModal({ strategy, model, owner, onClose, onLaunched }) {
@@ -613,6 +519,7 @@ export function BotsPage({
   model,
   backtestingState,
   currentUser = "bogdan",
+  currentUserRole = "Admin",
   openTarget,
   onClearOpenTarget,
   onDetailChange,
@@ -627,11 +534,29 @@ export function BotsPage({
   const [botSearch, setBotSearch] = useState("");
   const [botSort, setBotSort] = useState("latest");
   const [botFilters, setBotFilters] = useState({ mode: "All", status: "All", owner: "All", account: "All" });
+  // Bot Portfolios: the section is split into Bots | Portfolios tabs (FR-17).
+  const [tab, setTab] = useState("bots");
+  const [portfolioId, setPortfolioId] = useState(null);
+  const [portfolioViews, setPortfolioViews] = useState({});
+  const [portfolioList, setPortfolioList] = useState(DEFAULT_PORTFOLIO_LIST);
+  const [portfolioModal, setPortfolioModal] = useState(null);
+  const [previewViewer, setPreviewViewer] = useState(`${currentUser}|${currentUserRole}`);
+  const [notice, setNotice] = useState("");
+  const viewer = useMemo(() => {
+    const [login, role] = previewViewer.split("|");
+    return { login, role };
+  }, [previewViewer]);
+  useEffect(() => {
+    if (!notice) return undefined;
+    const timer = setTimeout(() => setNotice(""), 4000);
+    return () => clearTimeout(timer);
+  }, [notice]);
 
-  useEffect(() => { onDetailChange?.(Boolean(detail)); }, [detail, onDetailChange]);
+  useEffect(() => { onDetailChange?.(Boolean(detail) || (tab === "portfolios" && Boolean(portfolioId))); }, [detail, tab, portfolioId, onDetailChange]);
   useEffect(() => {
     if (!openTarget?.source) return;
     setDetail(null);
+    setTab("bots");
     setModal({ kind: "launch", source: openTarget.source });
     onClearOpenTarget?.(null);
   }, [openTarget, onClearOpenTarget]);
@@ -661,10 +586,56 @@ export function BotsPage({
   const sourceRun = sourceStrategy ? backtestingState?.getRuns(sourceStrategy.epochId).find((run) => run.id === sourceStrategy.sourceBacktestId) : null;
   const filtersClearable = Object.values(botFilters).some((value) => value !== "All") || Boolean(botSearch.trim());
 
+  // Opened from long pages: start the next screen at its header.
+  const toTop = () => window.scrollTo({ top: 0 });
+  const openPortfolio = (id) => { toTop(); setTab("portfolios"); setPortfolioId(id); setDetail(null); setError(""); };
+  const openPortfolioBot = (id) => { toTop(); setNotice(""); setChartFocus(null); setDetail({ id, fromPortfolio: portfolioId }); setDetailTab("Overview"); setError(""); };
+  const portfolioView = portfolioViews[portfolioId] || DEFAULT_PORTFOLIO_VIEW;
+  const updatePortfolioView = (patch) => setPortfolioViews((prev) => ({
+    ...prev,
+    [portfolioId]: { ...(prev[portfolioId] || DEFAULT_PORTFOLIO_VIEW), ...patch },
+  }));
+  const viewerCanCreate = canCreatePortfolio(model.portfolios, viewer.login);
+  const modalPortfolio = portfolioModal?.portfolioId ? model.portfolios.find((item) => item.id === portfolioModal.portfolioId) || null : null;
+  const modalBot = portfolioModal?.botId ? model.bots.find((item) => item.id === portfolioModal.botId) || null : null;
+  const closePortfolioModal = () => setPortfolioModal(null);
+  const botPortfolios = bot ? ownedPortfolios(model.portfolios, viewer.login).filter((item) => item.botIds.includes(bot.id)) : [];
+  const backPortfolio = detail?.fromPortfolio ? model.portfolios.find((item) => item.id === detail.fromPortfolio) : null;
+  const viewerOptions = [...new Set([currentUser, ...model.bots.map((item) => item.owner)])].sort()
+    .flatMap((login) => ["Admin", "Quant"].map((role) => ({
+      value: `${login}|${role}`,
+      label: `${login} · ${role}${login === currentUser && role === currentUserRole ? " (you)" : ""}`,
+    })));
+
   return (
     <div className="space-y-5">
       {!detail ? (
         <>
+          <div className="flex flex-wrap items-end justify-between gap-3">
+            <PillTabs
+              ariaLabel="Bots section"
+              className="flex-1 border-b-0 pb-0"
+              value={tab}
+              onChange={(value) => { setTab(value); setPortfolioId(null); setError(""); setNotice(""); }}
+              items={[
+                { value: "bots", label: "Bots", count: model.bots.length },
+                { value: "portfolios", label: "Portfolios", count: model.portfolios.filter((item) => item.owner === viewer.login || viewer.role === "Admin").length },
+              ]}
+            />
+            {tab === "portfolios" ? (
+              <AppSelect
+                label="Preview as"
+                value={previewViewer}
+                onValueChange={(value) => { setPreviewViewer(value); setPortfolioModal(null); setError(""); setNotice(""); }}
+                options={viewerOptions}
+                className="w-48"
+                triggerClassName="h-8 text-[12px]"
+                aria-label="Preview the portfolios as another user or role"
+              />
+            ) : null}
+          </div>
+          {notice ? <p role="status" className="rounded-md border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-[12px] text-emerald-200">{notice}</p> : null}
+          {tab === "bots" ? (<>
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[rgba(60,40,80,0.35)] pb-3">
             <span className="text-[12px] text-muted-foreground">Manage bot runs and their source backtests.</span>
             <AppButton onClick={() => setModal({ kind: "accounts" })}>Exchange accounts</AppButton>
@@ -786,13 +757,50 @@ export function BotsPage({
                 })}
               </DataTable>
             </section>
+          </>) : portfolioId ? (
+            <>
+              {error ? <p role="alert" className="text-[12px] text-red-400">{error}</p> : null}
+              <PortfolioPage
+                key={portfolioId}
+                portfolio={model.portfolios.find((item) => item.id === portfolioId) || null}
+                model={model}
+                viewer={viewer}
+                view={portfolioView}
+                onViewChange={updatePortfolioView}
+                onBack={() => { setPortfolioId(null); setError(""); setNotice(""); }}
+                onOpenBot={openPortfolioBot}
+                onEdit={() => setPortfolioModal({ kind: "edit", portfolioId })}
+                onDelete={() => setPortfolioModal({ kind: "delete", portfolioId })}
+                onAddBots={() => setPortfolioModal({ kind: "addBots", portfolioId })}
+                onRemoveBot={(botId) => {
+                  const nextError = model.removeBotFromPortfolio({ portfolioId, botId, viewer });
+                  setError(nextError || "");
+                  if (!nextError) setNotice("Bot removed from portfolio.");
+                }}
+                onRetry={() => model.retryPortfolioStats(portfolioId)}
+              />
+            </>
+          ) : (
+            <PortfoliosTab
+              model={model}
+              viewer={viewer}
+              list={portfolioList}
+              onListChange={(patch) => setPortfolioList((prev) => ({ ...prev, ...patch }))}
+              canCreate={viewerCanCreate}
+              onCreate={() => setPortfolioModal({ kind: "create" })}
+              onOpen={openPortfolio}
+              onEdit={(id) => setPortfolioModal({ kind: "edit", portfolioId: id })}
+              onDelete={(id) => setPortfolioModal({ kind: "delete", portfolioId: id })}
+              onAddBots={(id) => setPortfolioModal({ kind: "addBots", portfolioId: id })}
+            />
+          )}
         </>
       ) : null}
 
       {bot && botStrategy ? (
         <section className="space-y-4">
           <AppButton variant="ghost" onClick={() => setDetail(null)}>
-            ← Bots
+            {backPortfolio ? `← ${backPortfolio.name}` : "← Bots"}
           </AppButton>
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="min-w-0">
@@ -808,6 +816,14 @@ export function BotsPage({
                 </span>
                 <span>Account: {accountName(bot, model.accounts)}</span>
               </div>
+              {botPortfolios.length ? (
+                <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px]">
+                  <span className={MUTED}>Portfolios:</span>
+                  {botPortfolios.map((item) => (
+                    <AppButton key={item.id} variant="link" className="h-auto p-0 text-violet-200" onClick={() => openPortfolio(item.id)}>{item.name}</AppButton>
+                  ))}
+                </div>
+              ) : null}
             </div>
             <div className="flex gap-2">
               <AppButton
@@ -816,6 +832,7 @@ export function BotsPage({
               >
                 Create new bot
               </AppButton>
+              {bot.owner === viewer.login ? <AppButton title="Add this bot to one or more of your portfolios" onClick={() => setPortfolioModal({ kind: "addToPortfolio", botId: bot.id })}>Add to portfolio</AppButton> : null}
               {bot.status === "Ready for start" ? <><AppButton variant="default" title="Prepare and manually start this bot" onClick={() => setModal({ kind: "start", id: bot.id })}><Play aria-hidden />Start bot</AppButton><AppButton variant="destructive" title="Delete this never-started bot" onClick={() => setModal({ kind: "deleteBot", id: bot.id })}>Delete bot</AppButton></> : null}
               {bot.status === "Running" ? <AppButton title="Stop new buying; keep managing open trades" onClick={() => setModal({ kind: "pause", id: bot.id })}><Pause aria-hidden />Pause bot</AppButton> : null}
               {["Paused", "Stopped"].includes(bot.status) ? <AppButton title="Resume buying and handling open trades" onClick={() => setError(model.resumeBot(bot.id) || "")}><Play aria-hidden />Resume bot</AppButton> : null}
@@ -837,6 +854,8 @@ export function BotsPage({
               {error}
             </p>
           ) : null}
+
+          {notice ? <p role="status" className="rounded-md border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-[12px] text-emerald-200">{notice}</p> : null}
 
           <DataState bot={bot} compact showRuntimeBadge={false} />
           <BotAlerts bot={bot} />
@@ -1049,6 +1068,82 @@ export function BotsPage({
       {modal?.kind === "deleteBot" ? <AppDialog open onOpenChange={(open) => !open && closeModal()} title="Delete never-started bot" description={model.bots.find((item) => item.id === modal.id)?.name}>
         <div className="space-y-4 text-[12px]"><p>This removes the unused bot record. No trade history exists.</p><div className="flex justify-end gap-2"><AppButton onClick={closeModal}>Cancel</AppButton><AppButton variant="destructive" onClick={() => { const nextError = model.deleteBot(modal.id); if (nextError) setError(nextError); else { closeModal(); setDetail(null); } }}>Delete bot</AppButton></div></div>
       </AppDialog> : null}
+      {portfolioModal?.kind === "create" ? (
+        <PortfolioFormDialog
+          presetMode={portfolioModal.presetMode}
+          onClose={closePortfolioModal}
+          onSubmit={(fields) => {
+            const result = model.createPortfolio({ ...fields, viewer });
+            if (result.portfolio) {
+              closePortfolioModal();
+              setNotice("Portfolio created.");
+              openPortfolio(result.portfolio.id);
+            }
+            return result;
+          }}
+        />
+      ) : null}
+      {portfolioModal?.kind === "edit" && modalPortfolio ? (
+        <PortfolioFormDialog
+          portfolio={modalPortfolio}
+          onClose={closePortfolioModal}
+          onSubmit={(fields) => {
+            const result = model.updatePortfolio({ id: modalPortfolio.id, ...fields, viewer });
+            if (result.portfolio) closePortfolioModal();
+            return result;
+          }}
+        />
+      ) : null}
+      {portfolioModal?.kind === "delete" && modalPortfolio ? (
+        <DeletePortfolioDialog
+          portfolio={modalPortfolio}
+          onClose={closePortfolioModal}
+          onConfirm={() => {
+            const nextError = model.deletePortfolio({ id: modalPortfolio.id, viewer });
+            closePortfolioModal();
+            if (nextError) { setError(nextError); return; }
+            if (portfolioId === modalPortfolio.id) setPortfolioId(null);
+            setNotice("Portfolio deleted.");
+          }}
+        />
+      ) : null}
+      {portfolioModal?.kind === "addBots" && modalPortfolio ? (
+        <AddBotsDialog
+          portfolio={modalPortfolio}
+          bots={model.bots}
+          viewer={viewer}
+          onClose={closePortfolioModal}
+          onAdd={(botIds) => {
+            const result = model.addBotsToPortfolio({ portfolioId: modalPortfolio.id, botIds, viewer });
+            if (result.error) return result.error;
+            closePortfolioModal();
+            setNotice(`${result.added} ${result.added === 1 ? "bot" : "bots"} added.`);
+            openPortfolio(modalPortfolio.id);
+            return null;
+          }}
+        />
+      ) : null}
+      {portfolioModal?.kind === "addToPortfolio" && modalBot ? (
+        <AddToPortfolioDialog
+          bot={modalBot}
+          portfolios={model.portfolios}
+          viewer={viewer}
+          canCreate={viewerCanCreate}
+          onCreate={(fields) => model.createPortfolio({ ...fields, viewer })}
+          onClose={closePortfolioModal}
+          onAdd={(ids) => {
+            const names = [];
+            for (const id of ids) {
+              const result = model.addBotsToPortfolio({ portfolioId: id, botIds: [modalBot.id], viewer });
+              if (result.error) return result.error;
+              names.push(model.portfolios.find((item) => item.id === id)?.name);
+            }
+            closePortfolioModal();
+            setNotice(`${modalBot.name} added to ${names.filter(Boolean).join(", ") || "the portfolio"}.`);
+            return null;
+          }}
+        />
+      ) : null}
       {sourceRun ? <BacktestingInfoModal open run={sourceRun} onClose={closeModal} /> : null}
       {sourceStrategy && !sourceRun ? (
         <AppDialog

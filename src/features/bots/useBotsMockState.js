@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   INITIAL_BOTS,
   INITIAL_EXCHANGE_ACCOUNTS,
@@ -9,6 +9,14 @@ import {
 } from "./botsModel";
 import { previewBotStart } from "@/components/common/minimumBalancePreview";
 import { exchangeExitLimitQuote, formatExchangeLabel, money } from "./botsDisplay";
+import {
+  INITIAL_PORTFOLIOS,
+  PORTFOLIO_DEMO_ACCOUNTS,
+  PORTFOLIO_DEMO_BOTS,
+  PORTFOLIO_DEMO_DELETED_BOTS,
+  PORTFOLIO_DEMO_UNAVAILABLE,
+} from "./portfolios/portfolioDemoData";
+import { createPortfolioActions } from "./portfolios/portfolioActions";
 
 const makeId = (prefix) => `${prefix}-${globalThis.crypto?.randomUUID?.() ?? Date.now().toString(36)}`;
 const now = () => new Date().toISOString();
@@ -23,8 +31,13 @@ function addEvent(bot, text) {
 
 export function useBotsMockState() {
   const [data, setData] = useState(() => ({
-    bots: INITIAL_BOTS,
-    accounts: INITIAL_EXCHANGE_ACCOUNTS,
+    bots: [...INITIAL_BOTS, ...PORTFOLIO_DEMO_BOTS],
+    accounts: [...INITIAL_EXCHANGE_ACCOUNTS, ...PORTFOLIO_DEMO_ACCOUNTS],
+    // Bot Portfolios: deleted members keep their history (BR-11); statistics may be missing until Retry (BR-12).
+    deletedBots: PORTFOLIO_DEMO_DELETED_BOTS,
+    portfolios: INITIAL_PORTFOLIOS,
+    statsUnavailable: PORTFOLIO_DEMO_UNAVAILABLE,
+    statsRetrying: [],
     notificationDestinations: INITIAL_NOTIFICATION_DESTINATIONS.map((item) => ({ ...item })),
     notificationLevels: structuredClone(INITIAL_NOTIFICATION_LEVELS),
   }));
@@ -156,7 +169,13 @@ export function useBotsMockState() {
   const deleteBot = useCallback((id) => {
     const bot = dataRef.current.bots.find((item) => item.id === id);
     if (!bot || bot.status !== "Ready for start" || bot.startedAt) return "Only a never-started bot can be deleted.";
-    commit((prev) => ({ ...prev, bots: prev.bots.filter((item) => item.id !== id) }));
+    commit((prev) => ({
+      ...prev,
+      bots: prev.bots.filter((item) => item.id !== id),
+      deletedBots: prev.portfolios.some((portfolio) => portfolio.botIds.includes(id))
+        ? [...prev.deletedBots, { ...bot, deletedAt: now() }]
+        : prev.deletedBots,
+    }));
     return null;
   }, [commit]);
 
@@ -258,5 +277,10 @@ export function useBotsMockState() {
     return null;
   }, [commit]);
 
-  return { ...data, connectAccount, launchBot, startBot, pauseBot, stopBot, resumeBot, deleteBot, recordManualExit, connectTelegramDestination, setBotNotificationLevel, sendTestNotification, removeNotificationDestination };
+  const portfolioActions = useMemo(
+    () => createPortfolioActions({ dataRef, commit, schedule }),
+    [commit, schedule],
+  );
+
+  return { ...data, ...portfolioActions, connectAccount, launchBot, startBot, pauseBot, stopBot, resumeBot, deleteBot, recordManualExit, connectTelegramDestination, setBotNotificationLevel, sendTestNotification, removeNotificationDestination };
 }
