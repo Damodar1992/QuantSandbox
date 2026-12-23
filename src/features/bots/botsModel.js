@@ -166,7 +166,7 @@ const DEMO_EARLY_TRADES = [
   id: `trade-${index + 5}`, pair: "BTC/USDT", direction: "Long", stake: 200,
   openedAt: `${day}T09:00:00.000Z`, closedAt: `${day}T15:30:00.000Z`,
   entryPrice: 60000, exitPrice: 60000 * (1 + pnl / 200), quantity: 200 / 60000,
-  pnl, returnPct: pnl / 200 * 100, exitReason, stopLoss: 57000, reservedAmount: 0,
+  pnl, returnPct: pnl / 200 * 100, exitReason, stopLoss: 57000, entryFee: 0.2, exitFee: 0.2, reservedAmount: 0,
 }));
 
 const DEMO_BOTS = [
@@ -174,7 +174,7 @@ const DEMO_BOTS = [
     id: "bot-demo-1", name: "BTC Momentum", sourceIndex: 0,
     owner: "bogdan", mode: "Dryrun", accountId: null, status: "Running",
     capital: 1000, maxOpenTrades: 2, stakeMode: "fixed", stakeValue: 200, realizedPnl: 32.8, startedAt: "2026-10-05T08:00:00.000Z",
-    reportedMetrics: { totalBalance: 1032.8, tradableBalance: 1032.8, reservedBalance: 0, totalChangePct: 3.28, tradableChangePct: 3.28, reservedChangePct: null, calmar: null, cagrTotal: null, cagrTradable: null, openTradeFees: 0.42, closedTradeFees: 1.87, totalFunding: null, feesAndFunding: null },
+    reportedMetrics: { totalBalance: 1032.8, tradableBalance: 1032.8, reservedBalance: 0, totalChangePct: 3.28, tradableChangePct: 3.28, reservedChangePct: null, calmar: null, cagrTotal: null, cagrTradable: null, openTradeFees: 1.8, closedTradeFees: 1.49, totalFunding: null, feesAndFunding: null },
     engineVersion: "hotfix.3.2.9", forceEntry: false, profitReserve: 0,
     updatedAt: "2026-10-13T12:42:00.000Z", marketSnapshotAt: "2026-10-13T12:42:00.000Z", lastHeartbeatAt: "2026-10-13T12:42:00.000Z", stoppedAt: null, stopIntent: null,
     orders: [
@@ -203,13 +203,13 @@ const DEMO_BOTS = [
         id: "pos-2", pair: "BTC/USDT", direction: "Long", stake: 200, leverage: 1,
         unrealizedPnl: 3.5, openedAt: "2026-10-13T12:00:00.000Z", quantity: 200 / (63690 / 1.0175),
         entryPrice: 63690 / 1.0175, currentPrice: 63690, priceUpdatedAt: "2026-10-13T12:42:00.000Z",
-        returnPct: 1.75, stopLoss: 60760, takeProfit: null, exitRule: "Exit signal",
+        returnPct: 1.75, stopLoss: 60760, takeProfit: null, exitRule: "Exit signal", entryFee: 0.2,
       },
     ],
     trades: [
       ...DEMO_EARLY_TRADES,
       { id: "trade-1", pair: "BTC/USDT", direction: "Long", openedAt: "2026-10-13T09:42:00.000Z", closedAt: "2026-10-13T10:35:00.000Z", pnl: 12.4, stake: 200, entryPrice: 60000, exitPrice: 63720, returnPct: 6.2, exitReason: "Exit signal", entrySignalAt: "2026-10-13T09:41:25.000Z", entrySignalPrice: 59940, entryDelaySec: 35, entryPriceDifferencePct: 0.1, exitSignalAt: "2026-10-13T10:34:40.000Z", exitSignalPrice: 63680, exitDelaySec: 20, exitPriceDifferencePct: 0.06, entryFee: 0.08, exitFee: 0.09, durationCandles: 1, notionalAmount: 200, reservedAmount: 0 },
-      { id: "trade-2", pair: "BTC/USDT", direction: "Long", openedAt: "2026-10-12T18:10:00.000Z", closedAt: "2026-10-12T21:05:00.000Z", pnl: 20.4, stake: 200, entryPrice: 60000, exitPrice: 66120, returnPct: 10.2, exitReason: "Trailing stop" },
+      { id: "trade-2", pair: "BTC/USDT", direction: "Long", openedAt: "2026-10-12T18:10:00.000Z", closedAt: "2026-10-12T21:05:00.000Z", pnl: 20.4, stake: 200, entryPrice: 60000, exitPrice: 66120, returnPct: 10.2, exitReason: "Trailing stop", entryFee: 0.2, exitFee: 0.2 },
     ],
     closedTradeCount: 8, winRate: 62.5,
     equityHistory: createDemoEquityHistory([
@@ -236,7 +236,7 @@ const DEMO_BOTS = [
     updatedAt: "2026-10-12T19:00:00.000Z", marketSnapshotAt: "2026-10-12T19:00:00.000Z", lastHeartbeatAt: "2026-10-12T19:00:00.000Z", stoppedAt: "2026-10-12T19:00:00.000Z", stopIntent: null,
     orders: [],
     positions: [], trades: [
-      { id: "trade-3", pair: "BTC/USDT", direction: "Long", openedAt: "2026-10-11T08:10:00.000Z", closedAt: "2026-10-11T12:30:00.000Z", pnl: 22.3, stake: 200, entryPrice: 60000, exitPrice: 66690, returnPct: 11.15, exitReason: "Exit signal" },
+      { id: "trade-3", pair: "BTC/USDT", direction: "Long", openedAt: "2026-10-11T08:10:00.000Z", closedAt: "2026-10-11T12:30:00.000Z", pnl: 22.3, stake: 200, entryPrice: 60000, exitPrice: 66690, returnPct: 11.15, exitReason: "Exit signal", entryFee: 0.2, exitFee: 0.2 },
     ], closedTradeCount: 1, winRate: 100,
     equityHistory: createDemoEquityHistory([
       ["2026-10-10T08:00:00.000Z", 2000],
@@ -253,7 +253,7 @@ const DEMO_BOTS = [
     updatedAt: "2026-10-10T13:00:00.000Z", marketSnapshotAt: "2026-10-10T13:00:00.000Z", lastHeartbeatAt: "2026-10-10T13:00:00.000Z", stoppedAt: "2026-10-10T13:00:00.000Z", stopIntent: null,
     orders: [],
     positions: [], trades: [
-      { id: "trade-4", pair: "ETH/USDT:USDT", direction: "Long", openedAt: "2026-10-09T11:30:00.000Z", closedAt: "2026-10-09T16:00:00.000Z", pnl: -11.4, stake: 250, entryPrice: 3000, exitPrice: 2863.2, returnPct: -4.56, exitReason: "Stop loss" },
+      { id: "trade-4", pair: "ETH/USDT:USDT", direction: "Long", openedAt: "2026-10-09T11:30:00.000Z", closedAt: "2026-10-09T16:00:00.000Z", pnl: -11.4, stake: 250, entryPrice: 3000, exitPrice: 2863.2, returnPct: -4.56, exitReason: "Stop loss", entryFee: 0.375, exitFee: 0.36, funding: 0 },
     ], closedTradeCount: 1, winRate: 0,
     equityHistory: createDemoEquityHistory([
       ["2026-10-09T10:10:00.000Z", 1500],

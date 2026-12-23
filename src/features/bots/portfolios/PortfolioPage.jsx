@@ -35,10 +35,25 @@ const TIPS = {
   capital: "Sum of the bots’ Capital (their budget), not the exchange balance.",
   pnl: "Closed trades over the whole history of each bot.",
   return: "P&L ÷ portfolio capital.",
-  unrealized: "Open trades. Not included in P&L, Return or drawdown.",
   drawdown: "Largest fall of the combined curve from its peak.",
   share: "Bot P&L ÷ portfolio P&L.",
+  closedTrades: "W = profit, L = loss, BE = exactly zero.",
+  profitFactor: "Total profit of winning trades ÷ total loss of losing trades, all bots together.",
+  currentDrawdown: "How far the combined curve is below its peak now. 0 means it is at the peak.",
+  expectancy: "P&L ÷ closed trades.",
+  costs: "Entry and exit fees minus funding, closed trades. Already included in P&L. Funding: + received, − paid.",
+  openTrades: "Committed: own funds in open trades (margin, without leverage). Unrealized: not included in P&L, Return or drawdown.",
 };
+
+/** W / L, plus BE only when there are breakeven trades (FR-7, FR-10). */
+function WinLoss({ wins, losses, breakeven, units = false }) {
+  return (
+    <>
+      <span className="text-green-400">{wins}{units ? " W" : ""}</span> / <span className="text-red-400">{losses}{units ? " L" : ""}</span>
+      {breakeven ? <> / <span className="text-muted-foreground">{breakeven} BE</span></> : null}
+    </>
+  );
+}
 
 function Metric({ label, tip, value, tone, children }) {
   return (
@@ -137,7 +152,7 @@ export function PortfolioPage({
 
       {loading ? (
         <div className="space-y-3" aria-busy="true" aria-label="Loading portfolio statistics">
-          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">{Array.from({ length: 8 }, (_, index) => <div key={index} className={cx(CARD, "h-[86px] animate-pulse")} />)}</div>
+          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">{Array.from({ length: 12 }, (_, index) => <div key={index} className={cx(CARD, "h-[86px] animate-pulse")} />)}</div>
           <div className={cx(PANEL, "h-64 animate-pulse")} />
         </div>
       ) : stats.dataState === "Empty" ? (
@@ -195,12 +210,22 @@ export function PortfolioPage({
             <Metric label="P&L · closed trades" tip={TIPS.pnl} value={amountIn(stats.pnl, currency, true)} tone={pnlTone(stats.pnl)}>Whole bot history</Metric>
             <Metric label="Return" tip={TIPS.return} value={pct2(stats.returnPct, true)} tone={pnlTone(stats.returnPct)}>P&L ÷ portfolio capital</Metric>
             <Metric label="Max drawdown" tip={TIPS.drawdown} value={stats.drawdown ? `${money(stats.drawdown.amount)} · ${pct2(stats.drawdown.pct)}` : "—"}>Combined curve of all bots</Metric>
-            <Metric label="Closed trades" value={stats.tradeCount}>
-              <span className="text-green-400">{stats.wins} W</span> / <span className="text-red-400">{stats.losses} L</span>
+            <Metric label="Closed trades" tip={TIPS.closedTrades} value={stats.tradeCount}>
+              <WinLoss wins={stats.wins} losses={stats.losses} breakeven={stats.breakeven} units />
             </Metric>
             <Metric label="Winrate" value={pct2(stats.winRate)}>Profitable ÷ closed trades</Metric>
-            <Metric label="Open trades" tip={TIPS.unrealized} value={stats.openTrades}>
-              Unrealized <span className={pnlTone(stats.unrealized)}>{stats.unrealized == null ? "No data" : money(stats.unrealized, true)}</span>, not in P&L
+            <Metric label="Profit factor" tip={TIPS.profitFactor} value={stats.profitFactor.noLosses ? "No losses" : stats.profitFactor.value == null ? "—" : money(stats.profitFactor.value)}>Total profit ÷ total loss</Metric>
+            <Metric label="Current drawdown" tip={TIPS.currentDrawdown} value={stats.currentDrawdown ? `${money(stats.currentDrawdown.amount)} · ${pct2(stats.currentDrawdown.pct)}` : "—"}>
+              {!stats.currentDrawdown ? "No closed trades" : stats.currentDrawdown.amount > 0 ? "Below the peak now" : "At the peak"}
+            </Metric>
+            <Metric label="Expectancy per trade" tip={TIPS.expectancy} value={amountIn(stats.expectancy, currency, true)} tone={stats.expectancy == null ? undefined : pnlTone(stats.expectancy)}>P&L ÷ closed trades</Metric>
+            <Metric label="Fees + funding" tip={TIPS.costs} value={amountIn(stats.costs?.total, currency)}>
+              {stats.costs ? <>Entry {money(stats.costs.entry)} · Exit {money(stats.costs.exit)} · Funding {money(stats.costs.funding, true)}</> : "No fee data"}
+              <div>Already in P&L</div>
+            </Metric>
+            <Metric label="Open trades" tip={TIPS.openTrades} value={stats.openTrades}>
+              Committed <span className="text-foreground">{stats.committed == null ? "No data" : money(stats.committed)}</span>
+              <div>Unrealized <span className={pnlTone(stats.unrealized)}>{stats.unrealized == null ? "No data" : money(stats.unrealized, true)}</span>, not in P&L</div>
             </Metric>
             <Metric label="Bots" value={stats.memberCount}>
               {statusSummary(stats.statusCounts)}{stats.missing.length ? ` · ${stats.missing.length} no data` : ""}
@@ -269,8 +294,8 @@ export function PortfolioPage({
               <table className="w-full min-w-[1000px] border-collapse text-[12px]">
                 <thead className="bg-[#1f1f1f] text-left text-muted-foreground">
                   <tr>
-                    {["Bot", "Status", "Capital", "P&L", "Share", "Trades · W / L", "Max DD", "Actions"].map((label, index) => (
-                      <th key={label} className={cx("border-b border-[#303030] py-3 font-medium", index ? "px-2" : "px-4", ["Capital", "P&L", "Share", "Max DD"].includes(label) && "text-right")}>{label}</th>
+                    {["Bot", "Status", "Capital", "Closed P&L", "Share", "Trades · W / L", "Max DD", "Actions"].map((label, index) => (
+                      <th key={label} className={cx("border-b border-[#303030] py-3 font-medium", index ? "px-2" : "px-4", ["Capital", "Closed P&L", "Share", "Max DD"].includes(label) && "text-right")}>{label}</th>
                     ))}
                   </tr>
                 </thead>
@@ -309,7 +334,7 @@ export function PortfolioPage({
                               <div className={cx("text-[11px]", pnlTone(row.pnlPct))}>{pct2(row.pnlPct, true)}</div>
                             </td>
                             <td className="px-2 py-2.5 text-right tabular-nums">{pct2(row.share)}</td>
-                            <td className="px-2 py-2.5 tabular-nums">{row.trades.length} · <span className="text-green-400">{row.wins}</span> / <span className="text-red-400">{row.losses}</span></td>
+                            <td className="px-2 py-2.5 tabular-nums">{row.trades.length} · <WinLoss wins={row.wins} losses={row.losses} breakeven={row.breakeven} /></td>
                             <td className="px-2 py-2.5 text-right tabular-nums">{row.drawdown ? money(row.drawdown.amount) : "—"}</td>
                           </>
                         )}
@@ -334,7 +359,7 @@ export function PortfolioPage({
                         <div className={cx("text-[11px]", pnlTone(stats.returnPct))}>{pct2(stats.returnPct, true)}</div>
                       </td>
                       <td className="px-2 py-2.5 text-right tabular-nums">{stats.pnl !== 0 ? "100.00%" : "—"}</td>
-                      <td className="px-2 py-2.5 tabular-nums">{stats.tradeCount} · <span className="text-green-400">{stats.wins}</span> / <span className="text-red-400">{stats.losses}</span></td>
+                      <td className="px-2 py-2.5 tabular-nums">{stats.tradeCount} · <WinLoss wins={stats.wins} losses={stats.losses} breakeven={stats.breakeven} /></td>
                       <td className="px-2 py-2.5 text-right tabular-nums">{stats.drawdown ? money(stats.drawdown.amount) : "—"}</td>
                       <td />
                     </tr>

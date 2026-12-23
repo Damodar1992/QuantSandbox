@@ -41,7 +41,7 @@ function demoSource({ name, pair, timeframe, exchange, market, capital, stake, i
   };
 }
 
-function demoTrades({ id, pair, market, count, from, to, stake, edge, seed }) {
+function demoTrades({ id, pair, market, count, from, to, stake, edge, seed, breakevenAt }) {
   const rand = random(seed);
   const start = Date.parse(from);
   const span = Date.parse(to) - start;
@@ -49,19 +49,27 @@ function demoTrades({ id, pair, market, count, from, to, stake, edge, seed }) {
   const base = BASE_PRICE[asset] || 100;
   return Array.from({ length: count }, (_, index) => {
     const closedAt = start + span * (index + 0.3 + rand() * 0.6) / count;
-    const openedAt = closedAt - (1 + Math.floor(rand() * 20)) * 3600000;
+    const hours = 1 + Math.floor(rand() * 20);
+    const openedAt = closedAt - hours * 3600000;
     const win = rand() < 0.5 + edge;
-    const pnl = Math.round((win ? 1 : -1) * stake * (0.02 + rand() * 0.07) * 100) / 100;
+    const drawn = Math.round((win ? 1 : -1) * stake * (0.02 + rand() * 0.07) * 100) / 100;
+    const pnl = index === breakevenAt ? 0 : drawn;
     const direction = market === "futures" && rand() < 0.4 ? "Short" : "Long";
     const entryPrice = Math.round(base * (0.9 + rand() * 0.2) * 10000) / 10000;
     const move = pnl / stake;
     const exitPrice = Math.round(entryPrice * (1 + (direction === "Long" ? move : -move)) * 10000) / 10000;
     const exitReason = win ? (rand() < 0.5 ? "Exit signal" : rand() < 0.5 ? "Trailing stop" : "ROI") : (rand() < 0.7 ? "Stop loss" : "Exit signal");
+    // Illustrative costs, already inside `pnl`: taker fee per side; on futures longs pay and shorts receive funding every 8 h.
+    const notional = stake * (market === "futures" ? 2 : 1);
+    const feeRate = market === "futures" ? 0.0005 : 0.001;
+    const cents = (value) => Math.round(value * 10000) / 10000;
+    const funding = market === "futures" ? cents((direction === "Long" ? -1 : 1) * notional * 0.0001 * Math.floor(hours / 8)) : null;
     return {
       id: `${id}-t${index + 1}`, pair, direction, stake,
       openedAt: new Date(openedAt).toISOString(), closedAt: new Date(closedAt).toISOString(),
       entryPrice, exitPrice, quantity: stake / entryPrice,
       pnl, returnPct: Math.round(move * 10000) / 100, exitReason,
+      entryFee: cents(notional * feeRate), exitFee: cents(notional * feeRate * exitPrice / entryPrice), funding,
       reservedAmount: 0,
     };
   });
@@ -83,7 +91,7 @@ const BOT_SPECS = [
   { id: "bot-pf-xrp", name: "Alt Spot XRP", owner: "anna", mode: "Live", status: "Running", accountId: "acc-anna-spot", pair: "XRP/USDC", timeframe: "1h", exchange: "binance", market: "spot", capital: 700, stake: 120, count: 12, edge: -0.04, from: "2026-10-22", to: "2026-12-18" },
   { id: "bot-pf-link", name: "Alt Spot LINK", owner: "anna", mode: "Live", status: "Paused", accountId: "acc-anna-spot", pair: "LINK/USDC", timeframe: "4h", exchange: "binance", market: "spot", capital: 500, stake: 100, count: 8, edge: 0.06, from: "2026-11-01", to: "2026-12-15" },
   // Dry-run · USDT
-  { id: "bot-pf-tfdry", name: "TF Dry BTC 5m", owner: "bogdan", mode: "Dryrun", status: "Running", accountId: null, pair: "BTC/USDT:USDT", timeframe: "5m", exchange: "binance", market: "futures", capital: 2000, stake: 300, count: 30, edge: 0.1, from: "2026-10-01", to: "2026-12-19" },
+  { id: "bot-pf-tfdry", name: "TF Dry BTC 5m", owner: "bogdan", mode: "Dryrun", status: "Running", accountId: null, pair: "BTC/USDT:USDT", timeframe: "5m", exchange: "binance", market: "futures", capital: 2000, stake: 300, count: 30, edge: 0.1, breakevenAt: 5, from: "2026-10-01", to: "2026-12-19" },
 ];
 
 const DELETED_SPECS = [
@@ -132,6 +140,12 @@ export const INITIAL_PORTFOLIOS = [
     mode: "Live", currency: "USDT", owner: "bogdan",
     botIds: ["bot-pf-tf5m", "bot-pf-eth1h", "bot-pf-sol15m", "bot-pf-meanrev", "bot-pf-ada30m"],
     createdAt: "2026-11-20T09:00:00.000Z", updatedAt: "2026-12-19T16:00:00.000Z",
+  },
+  {
+    id: "pf-core", name: "Live · trend core", description: "BTC and ETH only, shares bots with the majors portfolio",
+    mode: "Live", currency: "USDT", owner: "bogdan",
+    botIds: ["bot-pf-tf5m", "bot-pf-eth1h"],
+    createdAt: "2026-12-01T09:00:00.000Z", updatedAt: "2026-12-16T09:00:00.000Z",
   },
   {
     id: "pf-flood", name: "Trade Flood candidates", description: "Dry-run comparison before going live",

@@ -6,9 +6,13 @@ import {
   canCreatePortfolio,
   canManagePortfolio,
   computePortfolioStats,
+  currentDrawdown,
+  filterPortfolios,
   maxDrawdown,
   periodRows,
+  portfolioBotOptions,
   portfolioChoicesForBot,
+  profitFactor,
   resolveMembers,
   validateAddBots,
   validatePortfolioFields,
@@ -21,9 +25,9 @@ const trade = (id, closedAt, pnl, extra = {}) => ({ id, pair: "BTC/USDT", direct
 
 // Section 11 example: bot A capital 1 000, trades +50 (1st) and −20 (3rd); bot B capital 500, trade +30 (2nd).
 const botA = { id: "a", name: "A", owner: "bogdan", mode: "Live", status: "Running", capital: 1000, source: source("BTC/USDT"),
-  trades: [trade("a1", "2026-12-01T10:00:00Z", 50), trade("a2", "2026-12-03T10:00:00Z", -20)], positions: [] };
+  trades: [trade("a1", "2026-12-01T10:00:00Z", 50, { entryFee: 0.3, exitFee: 0.3, funding: -0.1 }), trade("a2", "2026-12-03T10:00:00Z", -20, { entryFee: 0.3, exitFee: 0.3, funding: 0.05 })], positions: [] };
 const botB = { id: "b", name: "B", owner: "bogdan", mode: "Live", status: "Running", capital: 500, source: source("ETH/USDT:USDT"),
-  trades: [trade("b1", "2026-12-02T10:00:00Z", 30, { pair: "ETH/USDT:USDT" })], positions: [{ id: "p1", pair: "ETH/USDT:USDT", direction: "Long", unrealizedPnl: 12.4 }] };
+  trades: [trade("b1", "2026-12-02T10:00:00Z", 30, { pair: "ETH/USDT:USDT", entryFee: 0.2, exitFee: 0.2, funding: null })], positions: [{ id: "p1", pair: "ETH/USDT:USDT", direction: "Long", stake: 300, leverage: 2, unrealizedPnl: 12.4 }] };
 const portfolio = { id: "p", name: "Live BTC", owner: "bogdan", mode: "Live", currency: "USDT", botIds: ["a", "b"] };
 
 const admin = { login: "root", role: "Admin" };
@@ -69,12 +73,56 @@ describe("portfolio formulas (section 11)", () => {
     expect(rows.map((row) => [row.pnl, row.trades])).toEqual([[5, 1], [0, 0], [30, 2]]);
   });
 
+  it("F-8 profit factor is a ratio of sums, with explicit no-loss and no-trade cases", () => {
+    expect(stats.profitFactor).toEqual({ value: 4, noLosses: false });
+    expect(profitFactor([50, 30])).toEqual({ value: null, noLosses: true });
+    expect(profitFactor([-20, -10])).toEqual({ value: 0, noLosses: false });
+    expect(profitFactor([])).toEqual({ value: null, noLosses: false });
+    expect(profitFactor([0, 0])).toEqual({ value: null, noLosses: false });
+  });
+
+  it("F-9 current drawdown is the distance from the peak after the last trade", () => {
+    expect(stats.currentDrawdown.amount).toBe(20);
+    expect(stats.currentDrawdown.pct).toBeCloseTo(20 / 1580 * 100, 10); // 1.27 %
+    expect(currentDrawdown([50, 30, -20, 10], 1500).amount).toBe(10);
+    expect(currentDrawdown([50, 30, -20, 10], 1500).pct).toBeCloseTo(10 / 1580 * 100, 10); // 0.63 %
+    expect(currentDrawdown([50, 30], 1500).amount).toBe(0);
+    expect(currentDrawdown([], 1500)).toBeNull();
+  });
+
+  it("F-10 costs = fees − funding, spot funding counts as zero", () => {
+    expect(stats.costs.entry).toBeCloseTo(0.8, 10);
+    expect(stats.costs.exit).toBeCloseTo(0.8, 10);
+    expect(stats.costs.funding).toBeCloseTo(-0.05, 10);
+    expect(stats.costs.total).toBeCloseTo(1.65, 10);
+  });
+
+  it("F-11 expectancy and F-12 committed (margin, not exposure)", () => {
+    expect(stats.expectancy).toBe(20);
+    expect(stats.committed).toBe(300);
+    const byReason = computePortfolioStats(resolveMembers(portfolio, [botA, botB]), { ...computeFilters(), exitReason: "Stop loss" });
+    expect(byReason.committed).toBe(300);
+    expect(byReason.expectancy).toBeNull();
+    expect(byReason.costs.total).toBe(0);
+  });
+
+  it("counts breakeven trades apart from wins and losses (F-4)", () => {
+    const bot = { ...botA, trades: [50, 0, -20].map((pnl, index) => trade(`t${index}`, `2026-12-0${index + 1}T10:00:00Z`, pnl)) };
+    const result = computePortfolioStats(resolveMembers({ ...portfolio, botIds: ["a"] }, [bot]));
+    expect([result.wins, result.losses, result.breakeven]).toEqual([1, 1, 1]);
+    expect(result.winRate).toBeCloseTo(33.3333, 3);
+    expect(result.profitFactor.value).toBe(2.5);
+  });
+
   it("leaves bots without data out of every figure (BR-12)", () => {
     const partial = computePortfolioStats(resolveMembers(portfolio, [botA, botB], [], ["b"]));
     expect(partial.dataState).toBe("Partial");
     expect(partial.capital).toBe(1000);
     expect(partial.pnl).toBe(30);
     expect(partial.winRate).toBe(50);
+    expect(partial.profitFactor.value).toBe(2.5);
+    expect(partial.costs.total).toBeCloseTo(1.25, 10);
+    expect(partial.expectancy).toBe(15);
     const none = computePortfolioStats(resolveMembers(portfolio, [botA, botB], [], ["a", "b"]));
     expect(none.dataState).toBe("Error");
   });
@@ -144,6 +192,22 @@ describe("portfolio rules", () => {
     expect(validateAddBots({ portfolio: pf, botIds: ["stranger"], bots: [ownerBot, strangerBot], viewer: admin })).toBe(PORTFOLIO_TEXT.otherOwner("bogdan"));
     expect(validateAddBots({ portfolio: pf, botIds: ["stranger"], bots: [ownerBot, strangerBot], viewer: owner })).toBe(PORTFOLIO_TEXT.otherOwner("bogdan"));
     expect(portfolioChoicesForBot(strangerBot, [pf], owner)).toEqual([]);
+  });
+
+  it("finds portfolios that contain every selected bot (FR-4)", () => {
+    const list = [
+      { id: "1", mode: "Live", owner: "bogdan", botIds: ["a", "b"] },
+      { id: "2", mode: "Live", owner: "bogdan", botIds: ["a"] },
+      { id: "3", mode: "Dryrun", owner: "anna", botIds: [] },
+    ];
+    const ids = (filters) => filterPortfolios(list, filters).map((item) => item.id);
+    expect(ids({})).toEqual(["1", "2", "3"]);
+    expect(ids({ botIds: ["a"] })).toEqual(["1", "2"]);
+    expect(ids({ botIds: ["a", "b"] })).toEqual(["1"]);
+    expect(ids({ botIds: ["a"], mode: "Dryrun" })).toEqual([]);
+    const unused = { ...botA, id: "unused", name: "Unused" };
+    const options = portfolioBotOptions(list, [botA, unused], [{ ...botB, deletedAt: "2026-12-05T00:00:00Z" }]);
+    expect(options.map((option) => [option.id, option.deleted])).toEqual([["a", false], ["b", true]]);
   });
 
   it("demo portfolios contain only their owner's bots", () => {

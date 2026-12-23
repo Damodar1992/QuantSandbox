@@ -74,9 +74,9 @@ Online / Offline — отдельная доступность процесса,
 
 Раздел Bots разделён на вкладки Bots и Portfolios; навигация и окна — в `BotsPage.jsx`, код — в `src/features/bots/portfolios/`. Требования: «Feature Specification: Bot Portfolios».
 
-- `portfolioModel.js` — чистые правила и расчёты: режим, валюта, один владелец (все боты портфеля принадлежат его владельцу), лимиты 50 / 20, права, F-1…F-7; проверки на примерах спецификации — `portfolioModel.test.js`.
+- `portfolioModel.js` — чистые правила и расчёты: режим, валюта, один владелец (все боты портфеля принадлежат его владельцу), лимиты 50 / 20, права, F-1…F-12 (12 показателей Summary); проверки на примерах спецификации — `portfolioModel.test.js`.
 - `portfolioActions.js` — изменения портфелей в `useBotsMockState`; каждое действие повторно проверяет права и правила, как это делал бы API.
-- `PortfoliosTab.jsx` — список; `PortfolioPage.jsx`, `PortfolioCurveChart.jsx` и `PortfolioPeriodsChart.jsx` — статистика и фильтры; `AddBotsDialog.jsx`, `AddToPortfolioDialog.jsx`, `PortfolioFormDialog.jsx` — окна.
+- `PortfoliosTab.jsx` — список; `PortfolioBotFilter.jsx` — фильтр списка по ботам с поиском (портфель должен содержать всех выбранных); `PortfolioPage.jsx`, `PortfolioCurveChart.jsx` и `PortfolioPeriodsChart.jsx` — статистика и фильтры; `AddBotsDialog.jsx`, `AddToPortfolioDialog.jsx`, `PortfolioFormDialog.jsx` — окна.
 - `portfolioDemoData.js` — вымышленные боты, портфели и сделки. `Grid ADA 30m` не отдаёт статистику до нажатия Retry (состояние Partial); `Mean Rev BTC 4h` — удалённый бот.
 - Переключатель Preview as меняет пользователя и роль только для портфелей; это средство демонстрации, в продукте его нет.
 

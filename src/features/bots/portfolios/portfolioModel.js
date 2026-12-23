@@ -144,7 +144,23 @@ export const DEFAULT_PORTFOLIO_FILTERS = {
 /** Per-portfolio page view kept while the user visits a bot page (FR-19). */
 export const DEFAULT_PORTFOLIO_VIEW = { filters: DEFAULT_PORTFOLIO_FILTERS, period: "weeks", botSort: "pnl" };
 
-export const DEFAULT_PORTFOLIO_LIST = { mode: "All", owner: "All", sort: "updated" };
+export const DEFAULT_PORTFOLIO_LIST = { mode: "All", owner: "All", botIds: [], sort: "updated" };
+
+/** Bots that are in at least one of the given portfolios, deleted ones included; for the list filter (FR-4). */
+export function portfolioBotOptions(portfolios, bots, deletedBots = []) {
+  const used = new Set(portfolios.flatMap((portfolio) => portfolio.botIds));
+  return [...bots, ...deletedBots]
+    .filter((bot) => used.has(bot.id))
+    .map((bot) => ({ id: bot.id, name: bot.name, mode: bot.mode, owner: bot.owner, pair: bot.source?.params?.pair || "", deleted: Boolean(bot.deletedAt) }))
+    .sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
+}
+
+/** List filters combine with AND; with several bots a portfolio must contain every one of them. */
+export function filterPortfolios(portfolios, { mode = "All", owner = "All", botIds = [] }) {
+  return portfolios.filter((portfolio) => (mode === "All" || portfolio.mode === mode)
+    && (owner === "All" || portfolio.owner === owner)
+    && botIds.every((id) => portfolio.botIds.includes(id)));
+}
 
 export const memberStatus = (bot) => (bot.deletedAt ? "Deleted" : bot.status);
 
@@ -199,6 +215,42 @@ export function maxDrawdown(pnls, capital) {
   return best;
 }
 
+/** F-9. H_N − E_N on the same curve as F-5: how far the curve is below its peak after the last closed trade. */
+export function currentDrawdown(pnls, capital) {
+  if (!pnls.length) return null;
+  let cumulative = 0;
+  let peak = -Infinity;
+  pnls.forEach((pnl) => {
+    cumulative += Number(pnl);
+    peak = Math.max(peak, cumulative);
+  });
+  const amount = peak - cumulative;
+  const base = Number(capital) + peak;
+  return { amount, pct: base > 0 ? amount / base * 100 : null };
+}
+
+/** F-8. Ratio of sums over all trades. `noLosses` = at least one win and nothing lost; value null = no ratio. */
+export function profitFactor(pnls) {
+  const profit = pnls.reduce((sum, pnl) => sum + Math.max(Number(pnl), 0), 0);
+  const loss = -pnls.reduce((sum, pnl) => sum + Math.min(Number(pnl), 0), 0);
+  return { value: loss > 0 ? profit / loss : null, noLosses: loss === 0 && profit > 0 };
+}
+
+/**
+ * F-10. Entry fees + exit fees − funding over closed trades; funding is positive when received.
+ * Already included in P&L (BR-19). Spot trades have no funding. Null when a trade has no fee data.
+ */
+export function tradingCosts(trades) {
+  if (!trades.every((trade) => hasNumber(trade.entryFee) && hasNumber(trade.exitFee))) return null;
+  const sum = (key) => trades.reduce((total, trade) => total + (Number(trade[key]) || 0), 0);
+  const entry = sum("entryFee");
+  const exit = sum("exitFee");
+  const funding = sum("funding");
+  return { entry, exit, funding, total: entry + exit - funding };
+}
+
+const countBreakeven = (trades) => trades.filter((trade) => Number(trade.pnl) === 0).length;
+
 function periodStart(at, unit) {
   const d = new Date(at);
   d.setUTCHours(0, 0, 0, 0);
@@ -246,7 +298,7 @@ function countStatuses(members) {
 }
 
 /**
- * F-1…F-7 over the members after filters (section 11).
+ * F-1…F-12 over the members after filters (section 11).
  * Bots without data are left out of every figure, including capital (BR-12).
  */
 export function computePortfolioStats(members, filters = DEFAULT_PORTFOLIO_FILTERS) {
@@ -271,6 +323,7 @@ export function computePortfolioStats(members, filters = DEFAULT_PORTFOLIO_FILTE
       pnlPct: capital > 0 ? pnl / capital * 100 : null,
       wins: trades.filter((trade) => Number(trade.pnl) > 0).length,
       losses: trades.filter((trade) => Number(trade.pnl) < 0).length,
+      breakeven: countBreakeven(trades),
       drawdown: maxDrawdown(trades.map((trade) => trade.pnl), capital),
     };
   });
@@ -284,7 +337,8 @@ export function computePortfolioStats(members, filters = DEFAULT_PORTFOLIO_FILTE
   const pnl = trades.reduce((sum, trade) => sum + Number(trade.pnl), 0); // F-2
   const wins = trades.filter((trade) => Number(trade.pnl) > 0).length;
   const losses = trades.filter((trade) => Number(trade.pnl) < 0).length;
-  const drawdown = maxDrawdown(trades.map((trade) => trade.pnl), capital); // F-5
+  const pnls = trades.map((trade) => trade.pnl);
+  const drawdown = maxDrawdown(pnls, capital); // F-5
 
   let cumulative = 0;
   const curve = trades.map((trade) => {
@@ -295,6 +349,7 @@ export function computePortfolioStats(members, filters = DEFAULT_PORTFOLIO_FILTE
   const openPositions = withData.flatMap((member) => (member.bot.positions || [])
     .filter((position) => (filters.pair === "All" || position.pair === filters.pair)
       && (filters.direction === "All" || position.direction === filters.direction)));
+  const committedKnown = openPositions.every((position) => hasNumber(position.stake));
   const unrealizedKnown = openPositions.every((position) => hasNumber(position.unrealizedPnl));
 
   const breakdown = botRows.map((row) => (row.noData ? row : {
@@ -313,7 +368,13 @@ export function computePortfolioStats(members, filters = DEFAULT_PORTFOLIO_FILTE
     tradeCount: trades.length,
     wins,
     losses,
+    breakeven: countBreakeven(trades),
     winRate: trades.length ? wins / trades.length * 100 : null, // F-4
+    profitFactor: profitFactor(pnls), // F-8
+    currentDrawdown: currentDrawdown(pnls, capital), // F-9
+    costs: tradingCosts(trades), // F-10
+    expectancy: trades.length ? pnl / trades.length : null, // F-11
+    committed: committedKnown ? openPositions.reduce((sum, position) => sum + Number(position.stake), 0) : null, // F-12
     openTrades: openPositions.length,
     unrealized: unrealizedKnown ? openPositions.reduce((sum, position) => sum + Number(position.unrealizedPnl), 0) : null,
     drawdown,

@@ -14,12 +14,15 @@ import { cx, ui } from "@/constants/ui";
 import { ModeBadge } from "../BotDetails";
 import { DataTable, EmptyCell, FilterBar } from "../botsUi";
 import { money, pnlTone } from "../botsDisplay";
+import { PortfolioBotFilter } from "./PortfolioBotFilter";
 import {
   PORTFOLIO_TEXT,
   canManagePortfolio,
   computePortfolioStats,
+  filterPortfolios,
   isAdminViewer,
   pct2,
+  portfolioBotOptions,
   resolveMembers,
   sortPortfolioRows,
   statusSummary,
@@ -37,14 +40,18 @@ function DataBadge({ stats }) {
 export function PortfoliosTab({ model, viewer, list, onListChange, canCreate, onCreate, onOpen, onEdit, onDelete, onAddBots }) {
   const admin = isAdminViewer(viewer);
   const visible = useMemo(() => visiblePortfolios(model.portfolios, viewer), [model.portfolios, viewer]);
+  const botOptions = useMemo(() => portfolioBotOptions(visible, model.bots, model.deletedBots), [visible, model.bots, model.deletedBots]);
+  // A selected bot may have left every visible portfolio since; ignore it instead of filtering by something not shown.
+  const botIds = useMemo(() => list.botIds.filter((id) => botOptions.some((option) => option.id === id)), [list.botIds, botOptions]);
+  const owner = admin ? list.owner : "All";
   const rows = useMemo(() => {
-    const withStats = visible.map((portfolio) => ({
+    const filtered = filterPortfolios(visible, { mode: list.mode, owner, botIds });
+    return sortPortfolioRows(filtered.map((portfolio) => ({
       portfolio,
       stats: computePortfolioStats(resolveMembers(portfolio, model.bots, model.deletedBots, model.statsUnavailable)),
-    }));
-    return sortPortfolioRows(withStats.filter(({ portfolio }) => (list.mode === "All" || portfolio.mode === list.mode)
-      && (!admin || list.owner === "All" || portfolio.owner === list.owner)), list.sort);
-  }, [visible, model.bots, model.deletedBots, model.statsUnavailable, list, admin]);
+    })), list.sort);
+  }, [visible, model.bots, model.deletedBots, model.statsUnavailable, list.mode, list.sort, owner, botIds]);
+  const filtersOn = list.mode !== "All" || owner !== "All" || botIds.length > 0;
   const owners = [...new Set(visible.map((portfolio) => portfolio.owner))].sort();
   const headers = ["Portfolio", "Mode / currency", "Bots", "Capital", "P&L", "Max drawdown", "Data", ...(admin ? ["Owner"] : []), "Actions"];
 
@@ -63,11 +70,15 @@ export function PortfoliosTab({ model, viewer, list, onListChange, canCreate, on
       </div>
 
       <section className={cx(ui.radius, ui.panel, "overflow-hidden")} aria-label="Portfolios">
-        <FilterBar countLabel={`${rows.length} of ${visible.length} portfolios`}>
+        <FilterBar
+          countLabel={`${rows.length} of ${visible.length} portfolios`}
+          action={<AppButton size="sm" disabled={!filtersOn} onClick={() => onListChange({ mode: "All", owner: "All", botIds: [] })}>Clear filters</AppButton>}
+        >
           <AppSelect label="Mode" value={list.mode} onValueChange={(mode) => onListChange({ mode })} options={[{ value: "All", label: "All modes" }, { value: "Live", label: "Live" }, { value: "Dryrun", label: "Dry-run" }]} className="w-[120px]" triggerClassName="h-8 text-[12px]" aria-label="Filter portfolios by mode" />
           {admin ? (
             <AppSelect label="Owner" value={list.owner} onValueChange={(owner) => onListChange({ owner })} options={[{ value: "All", label: "All owners" }, ...owners.map((owner) => ({ value: owner, label: owner }))]} className="w-[130px]" triggerClassName="h-8 text-[12px]" aria-label="Filter portfolios by owner" />
           ) : null}
+          <PortfolioBotFilter options={botOptions} value={botIds} onChange={(next) => onListChange({ botIds: next })} showOwner={admin} />
           <AppSelect label="Sort" value={list.sort} onValueChange={(sort) => onListChange({ sort })} options={[{ value: "updated", label: "Recently updated" }, { value: "pnl", label: "P&L high to low" }, { value: "return", label: "Return high to low" }, { value: "name", label: "Name A–Z" }]} className="w-44" triggerClassName="h-8 text-[12px]" aria-label="Sort portfolios" />
         </FilterBar>
 
@@ -80,7 +91,7 @@ export function PortfoliosTab({ model, viewer, list, onListChange, canCreate, on
               </div>
             </EmptyCell>
           ) : null}
-          {visible.length && !rows.length ? <EmptyCell columns={headers.length}>No portfolios match the current filters.</EmptyCell> : null}
+          {visible.length && !rows.length ? <EmptyCell columns={headers.length}>{botIds.length > 1 ? "No portfolio contains all the selected bots." : "No portfolios match the current filters."}</EmptyCell> : null}
           {rows.map(({ portfolio, stats }) => {
             const empty = stats.dataState === "Empty";
             const manage = canManagePortfolio(portfolio, viewer);
